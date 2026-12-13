@@ -29,6 +29,9 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
 
     'LeaderBoard.apps.LeaderboardConfig',
+    'events.apps.EventsConfig',
+    'evaluations.apps.EvaluationsConfig',
+    'schedule.apps.ScheduleConfig',
     
     'rest_framework',
     'drf_spectacular',
@@ -102,7 +105,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Tomsk'
 
 USE_I18N = True
 
@@ -110,6 +113,8 @@ USE_TZ = True
 
 
 STATIC_URL = 'static/'
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
 
 
 # ============================================================
@@ -128,6 +133,7 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.AllowAny',
     ],
+    'DEFAULT_THROTTLE_RATES': {'login': '10/hour'},
     # Добавляем пагинацию
     'DEFAULT_PAGINATION_CLASS': 'LeaderBoard.common.pagination.StandardResultsSetPagination',
     'PAGE_SIZE': 50,
@@ -173,6 +179,13 @@ CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0')
 CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', 'redis://localhost:6379/0')
 CELERY_TIMEZONE = os.getenv('CELERY_TIMEZONE', 'Europe/Moscow')
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
+from celery.schedules import crontab
+CELERY_BEAT_SCHEDULE = {
+    'clear-expired-unavailability-reasons': {
+        'task': 'schedule.clear_expired_unavailability_reasons',
+        'schedule': crontab(hour=3, minute=30),
+    },
+}
 
 # ============================================================
 # ИНТЕГРАЦИИ С ВНЕШНИМИ API
@@ -213,3 +226,23 @@ CACHES = {
 # Настройки кеша маппинга tpu_user_id → login
 TPU_USER_CACHE_TTL = int(os.getenv('TPU_USER_CACHE_TTL', 60 * 60 * 24))  # 24 часа
 TPU_USER_CACHE_PREFIX = 'tpu_user_to_login'
+
+# =======================================================================
+# HTTPS / proxy — включаются только в проде через env
+# ============================================================================
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'False') == 'True'
+SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', 'False') == 'True'
+CSRF_COOKIE_SECURE = os.getenv('CSRF_COOKIE_SECURE', 'False') == 'True'
+
+SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '0'))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'False') == 'True'
+SECURE_HSTS_PRELOAD = os.getenv('SECURE_HSTS_PRELOAD', 'False') == 'True'
+
+CSRF_TRUSTED_ORIGINS = [
+    o.strip() for o in os.getenv(
+        'CSRF_TRUSTED_ORIGINS',
+        'http://localhost:8000,http://localhost:5173,http://127.0.0.1:8000'
+    ).split(',') if o.strip()
+]

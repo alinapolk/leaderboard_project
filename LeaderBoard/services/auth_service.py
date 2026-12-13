@@ -1,3 +1,4 @@
+from django.contrib.auth import authenticate
 from django.contrib.auth.models import User, Group
 from django.db import transaction
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -22,22 +23,11 @@ def authenticate_user(username: str, password: str) -> tuple:
         (user, error_message) - если ошибка, user будет None
         (user, None) - если успех
     """
-    user = User.objects.filter(username=username).first()
-
-    if not user:
-        # !!! ЗАГЛУШКА !!!: создаём пользователя, если его нет
-        # Когда ТПУ даст доступ - заменить на запрос к их API
-        user = User.objects.create_user(
-            username=username,
-            password=password,
-            email=f'{username}@tpu.ru',
-            first_name="Иван",
-            last_name="Иванов",
-        )
-    else:
-        if not user.check_password(password):
-            return None, "Неверный логин и пароль"
-
+    user = authenticate(username=username, password=password)
+    if user is None:
+        return None, "Неверный логин или пароль"
+    if not user.is_active:
+        return None, "Учётная запись отключена"
     return user, None
 
 
@@ -64,9 +54,9 @@ def link_student_to_user(user: User) -> Students:
     
     Ищет студента по someone_id = 'tpu-{username}'
     """
-    student = Students.objects.filter(
-        someone_id=f'tpu-{user.username}'
-    ).first()
+    student = Students.objects.filter(user=user).first()
+    if not student:
+        student = Students.objects.filter(someone_id=f'tpu-{user.username}').first()
     
     if student:
         student.user = user
@@ -77,8 +67,9 @@ def link_student_to_user(user: User) -> Students:
 
 def assign_student_role(user: User) -> None:
     """Присваивает пользователю роль студента"""
-    student_group, _ = Group.objects.get_or_create(name='student')
-    user.groups.add(student_group)
+    if Students.objects.filter(user=user).exists():
+        student_group, _ = Group.objects.get_or_create(name='student')
+        user.groups.add(student_group)
 
 
 @transaction.atomic
@@ -97,11 +88,14 @@ def complete_consent_flow(user: User, ip_address: str, consent_given: bool) -> d
         # Сохраняем согласие
         create_or_update_consent(user, ip_address, is_given=True)
         
-        # Присваиваем роль
-        assign_student_role(user)
-        
         # Связываем со студентом
-        link_student_to_user(user)
+        student = link_student_to_user(user)
+        if student:
+            assign_student_role(user)
+        else:
+            student_group = Group.objects.filter(name='student').first()
+            if student_group:
+                user.groups.remove(student_group)
         
         # Генерируем токены
         tokens = get_tokens_for_user(user)

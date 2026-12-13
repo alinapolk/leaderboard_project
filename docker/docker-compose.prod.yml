@@ -1,0 +1,81 @@
+services:
+  web:
+    image: leaderboard-app:latest
+    container_name: leaderboard_web
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - ../.env.docker
+    volumes:
+      - ..:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    image: leaderboard-app:latest
+    container_name: leaderboard_worker
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - ../.env.docker
+    command: celery -A LeaderBoardTPU_Project worker --loglevel=info
+    volumes:
+      - ..:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  beat:
+    image: leaderboard-app:latest
+    container_name: leaderboard_beat
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - ../.env.docker
+    command: celery -A LeaderBoardTPU_Project beat --loglevel=info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    volumes:
+      - ..:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    container_name: leaderboard_db
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: leaderboard_redis
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:

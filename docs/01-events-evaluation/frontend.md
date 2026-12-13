@@ -54,7 +54,7 @@ interface ApiError { error: { code: string; message: string; details?: Record<st
 
 | Функция | Запрос |
 |---|---|
-| `getAnnouncements()`, `getAnnouncement(id)` | `GET /api/events/announcements/`, `/announcements/{id}/` |
+| `getAnnouncements()`, `getAnnouncement(id)` | `GET /api/announcements/`, `/announcements/{id}/` |
 | `listEvents(filters)`, `createEvent(e)`, `getEvent(id)`, `updateEvent(id, patch)`, `deleteEvent(id)`, `publishEvent(id)` | `/api/events/`, `/api/events/{id}/`, `POST …/publish/` |
 | `saveTrack()`, `deleteTrack()`, `saveTrainer()`, `deleteTrainer()` | `/api/events/{id}/tracks/`, `/tracks/{tid}/`, `/trainers/{id}/` |
 | `getEvaluationSettings(id)`, `saveEvaluationSettings(id, s)` | `GET, PUT /api/eval/events/{id}/evaluation/` |
@@ -66,11 +66,11 @@ interface ApiError { error: { code: string; message: string; details?: Record<st
 | `listTemplates()`, `getTemplate(id)`, `saveTemplate(t)`, `deleteTemplate(id)`, `duplicateTemplate(id)` | `/api/eval/templates/` |
 | `getMyEvents()`, `getMySection(sid)`, `getEvaluation(etId)`, `saveEvaluation(etId, payload)` | `/api/eval/my/events/`, `/my/sections/{sid}/`, `/my/event-teams/{id}/evaluation/` |
 | `getResults(eventId)`, `getPrintData(sid)` | `GET /api/eval/events/{id}/results/`, `/sections/{sid}/print/` |
-| `searchUsers(q)`, `getMyTrainings()` | `GET /api/events/users/`, `/api/events/my/trainings/` |
-| `uploadMaterial(tid, file, title)`, `deleteMaterial(id)`, `listMaterials(eventId)`, `getMaterialUrl(id)` | `/api/events/tracks/{tid}/materials/`, `/materials/{id}/`, `/{id}/materials/`, `/materials/{id}/download/` |
+| `searchUsers(q)`, `getMyTrainings()` | `GET /api/users/`, `/api/my/trainings/` |
+| `uploadMaterial(tid, file, title)`, `deleteMaterial(id)`, `listMaterials(eventId)`, `getMaterialUrl(id)` | `/api/tracks/{tid}/materials/`, `/api/materials/{id}/`, `/api/events/{eventId}/materials/`, `/api/materials/{id}/download/` |
 | ○ `openRegistration(id)`, `closeRegistration(id)` | `POST /api/events/{id}/registration/open/`, `/close/` |
 | ○ `enroll(eventId, trackId)`, `switchTrack(eventId, trackId)`, `cancelEnrollment(eventId)` | `POST, PUT, DELETE /api/events/{id}/enrollment/` |
-| ○ `listEnrollments(trackId)` | `GET /api/events/tracks/{tid}/enrollments/` |
+| ○ `listEnrollments(trackId)` | `GET /api/tracks/{tid}/enrollments/` |
 
 ## 3. Маршруты и меню
 

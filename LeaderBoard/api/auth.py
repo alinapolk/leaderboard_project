@@ -2,6 +2,7 @@ from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken, AccessToken
 from drf_spectacular.utils import OpenApiExample, OpenApiParameter, OpenApiResponse, extend_schema
 
@@ -24,9 +25,18 @@ from LeaderBoard.services import (
 from LeaderBoard.common.utils import get_client_ip
 
 
+class LoginRateThrottle(SimpleRateThrottle):
+    scope = 'login'
+
+    def get_cache_key(self, request, view):
+        ident = self.get_ident(request)
+        return self.cache_format % {'scope': self.scope, 'ident': ident}
+
+
 class LoginView(APIView):
     """POST /api/auth/login/ - вход"""
     permission_classes = [AllowAny]
+    throttle_classes = [LoginRateThrottle]
 
     @extend_schema(
         tags=['auth'], summary='Войти',
@@ -50,8 +60,11 @@ class LoginView(APIView):
                 'error': error
             }, status=status.HTTP_401_UNAUTHORIZED)
 
-        # Проверяем согласие через сервис
-        has_consent = check_user_consent(user)
+        invited_roles = user.groups.filter(name__in=['expert', 'trainer', 'organizer']).exists() or user.is_superuser
+        if not invited_roles and not user.groups.filter(name='student').exists():
+            return Response({'error': 'Для учётной записи не назначена роль'}, status=status.HTTP_403_FORBIDDEN)
+        # Приглашённые эксперты и тренеры используют локальный пароль; согласие нужно студенческому доступу.
+        has_consent = check_user_consent(user) or invited_roles
 
         if not has_consent:
             temp_token = get_tokens_for_user(user)['access']

@@ -8,11 +8,15 @@ django-celery-beat==2.8.1
 psycopg2-binary==2.9.12
 PyJWT==2.13.0
 sqlparse==0.5.5
-celery==5.6.3
+celery>=5.5,<5.6
+kombu>=5.5,<5.6
 redis==5.0.1
+packaging>=23.0
 python-dotenv==1.2.3
 requests==2.31.0
 django-timezone-field==7.2.2
 python-crontab==3.4.0
 cron-descriptor==2.1.1
 tzdata==2026.4
+ortools>=9.12,<10
+openpyxl>=3.1,<4

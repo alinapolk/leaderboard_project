@@ -1,4 +1,84 @@
 services:
+  test:
+    profiles: ["test"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        REQUIREMENTS_FILE: requirements-test.txt
+    env_file:
+      - ../.env.docker
+    command: ["pytest", "-q"]
+    volumes:
+      - ..:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: leaderboard_web
+    restart: unless-stopped
+    env_file:
+      - ../.env.docker
+    ports:
+      - "8000:8000"
+    volumes:
+      - ..:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/schema/swagger-ui/', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: leaderboard_worker
+    restart: unless-stopped
+    env_file:
+      - ../.env.docker
+    command: celery -A LeaderBoardTPU_Project worker --loglevel=info
+    volumes:
+      - ..:/app
+    depends_on:
+      web:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  beat:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: leaderboard_beat
+    restart: unless-stopped
+    env_file:
+      - ../.env.docker
+    command: celery -A LeaderBoardTPU_Project beat --loglevel=info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    volumes:
+      - ..:/app
+    depends_on:
+      web:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   db:
     image: postgres:16-alpine
     container_name: leaderboard_db
@@ -16,7 +96,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-    
+
   redis:
     image: redis:7-alpine
     container_name: leaderboard_redis
@@ -28,73 +108,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-    
-  web:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    container_name: leaderboard_web
-    restart: unless-stopped
-    env_file:
-      - ../.env.docker
-    environment:
-      DB_HOST: db
-      DB_PORT: 5432
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/0
-    ports:
-      - "8000:8000"
-    volumes:
-      - ..:/app
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    
-  worker:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    container_name: leaderboard_worker
-    restart: unless-stopped
-    env_file:
-      - ../.env.docker
-    environment:
-      DB_HOST: db
-      DB_PORT: 5432
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/0
-    command: celery -A LeaderBoardTPU_Project worker --loglevel=info
-    volumes:
-      - ..:/app
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  beat:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    container_name: leaderboard_beat
-    restart: unless-stopped
-    env_file:
-      - ../.env.docker
-    environment:
-      DB_HOST: db
-      DB_PORT: 5432
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/0
-    command: celery -A LeaderBoardTPU_Project beat --loglevel=info --scheduler django_celery_beat.schedulers:DatabaseScheduler
-    volumes:
-      - ..:/app
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
 
 volumes:
   postgres_data:

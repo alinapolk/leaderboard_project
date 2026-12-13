@@ -1,6 +1,7 @@
 from rest_framework.views import exception_handler
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.exceptions import APIException
 
 
 def custom_exception_handler(exc, context):
@@ -20,15 +21,15 @@ def custom_exception_handler(exc, context):
     response = exception_handler(exc, context)
 
     if response is not None:
-        # Определяем код ошибки на основе статуса
-        error_code = _get_error_code(response.status_code)
+        codes = exc.get_codes() if isinstance(exc, APIException) else None
+        error_code = codes if isinstance(codes, str) else _get_error_code(response.status_code)
         
         # Формируем единый формат ошибки
         custom_response_data = {
             'error': {
                 'code': error_code,
                 'message': _get_error_message(response.data),
-                'details': response.data if isinstance(response.data, dict) else {}
+                'details': getattr(exc, 'domain_details', None) or (response.data if isinstance(response.data, dict) else {})
             }
         }
         response.data = custom_response_data
@@ -66,12 +67,13 @@ def _get_error_message(data):
 
 
 # Кастомные исключения проекта
-class LeaderboardException(Exception):
+class LeaderboardException(APIException):
     """Базовое исключение проекта"""
     def __init__(self, message="Произошла ошибка", code="leaderboard_error"):
         self.message = message
         self.code = code
-        super().__init__(self.message)
+        self.status_code = status.HTTP_400_BAD_REQUEST
+        super().__init__(detail=self.message, code=code)
 
 
 class StudentNotFoundException(LeaderboardException):

@@ -13,6 +13,8 @@
 
 Общее для обеих: [00-common/conventions.md](00-common/conventions.md) (что исправить в существующем коде, протокол API, реестр кодов ошибок) и [00-common/roles.md](00-common/roles.md) (роли, меню, матрица доступа). Принятые решения по всем бывшим открытым вопросам и список того, что остаётся подтвердить заказчику, — [decisions.md](decisions.md).
 
+Для подключения frontend к текущему backend используйте [контракт API и локальную инструкцию по проверке](api/frontend-integration.md). В нём отмечены endpoints, которые пока не реализованы, и ограничения текущей OpenAPI-схемы.
+
 ## Порядок чтения
 
 1. Бэкенд: `conventions.md` → `roles.md` → `01-events-evaluation/backend.md` → `02-schedule/backend.md`.
