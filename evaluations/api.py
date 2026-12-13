@@ -12,6 +12,7 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from LeaderBoard.common.api_errors import fail
 from LeaderBoard.common.permissions import IsOrganizer, has_role, assign_group
 from LeaderBoard.common.pagination import StandardResultsSetPagination
+from LeaderBoard.common.openapi import document_api_view, document_action_view
 from LeaderBoard.models import Teams, Student_Teams
 from events.models import Event, AuditLog, TrackTrainer, ExpertEventRegistration
 from events.api import audit
@@ -50,6 +51,7 @@ def save_template_payload(template, data, create=False):
     return template
 
 
+@document_api_view('evaluation', 'Шаблоны оценивания', ('get', 'post'), body_methods=('post',))
 class TemplateListCreate(OrganizerAPIView):
     def get(self, request):
         qs = Template.objects.prefetch_related('criteria__levels').order_by('name', 'id')
@@ -65,6 +67,7 @@ class TemplateListCreate(OrganizerAPIView):
         return Response(TemplateSerializer(template).data, status=201)
 
 
+@document_api_view('evaluation', 'Шаблон оценивания', ('get', 'patch', 'delete'), body_methods=('patch',))
 class TemplateDetail(OrganizerAPIView):
     def get_object(self, pk):
         template = Template.objects.prefetch_related('criteria__levels').filter(pk=pk).first()
@@ -91,6 +94,7 @@ class TemplateDetail(OrganizerAPIView):
         return Response(status=204)
 
 
+@document_api_view('evaluation', 'Копирование шаблона оценивания', ('post',))
 class TemplateDuplicate(OrganizerAPIView):
     @transaction.atomic
     def post(self, request, pk):
@@ -104,6 +108,7 @@ class TemplateDuplicate(OrganizerAPIView):
         return Response(TemplateSerializer(duplicate).data, status=201)
 
 
+@document_api_view('evaluation', 'Настройки оценивания мероприятия', ('get', 'put'), body_methods=('put',))
 class EventEvaluationSettings(OrganizerAPIView):
     def get(self, request, event_id):
         config = EventEvaluation.objects.filter(event_id=event_id).select_related('template').first()
@@ -160,6 +165,7 @@ def collect_open_reasons(event):
     return reasons
 
 
+@document_api_view('evaluation', 'Переход статуса оценивания', ('post',))
 class EvaluationTransition(OrganizerAPIView):
     @transaction.atomic
     def post(self, request, event_id, action):
@@ -192,6 +198,7 @@ class EvaluationTransition(OrganizerAPIView):
         return Response({'status': config.status})
 
 
+@document_api_view('evaluation', 'Аудитории мероприятия', ('get', 'post'), body_methods=('post',))
 class SectionListCreate(OrganizerAPIView):
     def get(self, request, event_id):
         return Response(SectionSerializer(EventSection.objects.filter(event_id=event_id), many=True).data)
@@ -206,6 +213,7 @@ class SectionListCreate(OrganizerAPIView):
         return Response(SectionSerializer(section).data, status=201)
 
 
+@document_api_view('evaluation', 'Аудитория мероприятия', ('patch', 'delete'), body_methods=('patch',))
 class SectionDetail(OrganizerAPIView):
     def patch(self, request, pk):
         section = EventSection.objects.filter(pk=pk).first()
@@ -231,6 +239,7 @@ class SectionDetail(OrganizerAPIView):
         return Response(status=204)
 
 
+@document_api_view('evaluation', 'Эксперты аудитории', ('get', 'put'), body_methods=('put',))
 class SectionExperts(OrganizerAPIView):
     def get(self, request, section_id):
         section = EventSection.objects.filter(pk=section_id).first()
@@ -389,6 +398,7 @@ class MyTeamEvents(APIView):
         return Response(rows)
 
 
+@document_api_view('evaluation', 'Участие команды в мероприятии', ('patch', 'delete'), body_methods=('patch',))
 class EventTeamDetail(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -430,6 +440,7 @@ class EventTeamDetail(APIView):
         return Response(status=204)
 
 
+@document_api_view('evaluation', 'Команды аудитории', ('put',), body_methods=('put',))
 class SectionTeams(OrganizerAPIView):
     @transaction.atomic
     def put(self, request, section_id):
@@ -464,6 +475,8 @@ class SectionTeams(OrganizerAPIView):
         return Response({'team_ids': ids})
 
 
+@document_api_view('evaluation', 'Импорт команд и аудиторий', ('post',), body_methods=('post',),
+                   body_media_types={'post': 'multipart/form-data'})
 class TeamImport(OrganizerAPIView):
     parser_classes = [MultiPartParser, FormParser]
 
@@ -520,6 +533,7 @@ class TeamImport(OrganizerAPIView):
         return Response(response)
 
 
+@document_api_view('evaluation', 'Результаты оценивания', ('get',))
 class EventResults(OrganizerAPIView):
     def get(self, request, event_id):
         event = Event.objects.filter(pk=event_id).first()
@@ -636,6 +650,7 @@ class PublicEventResults(APIView):
         })
 
 
+@document_api_view('evaluation', 'Команды, прошедшие предзащиту', ('get',))
 class PassedTeams(OrganizerAPIView):
     def get(self, request, event_id):
         event = Event.objects.filter(pk=event_id, type=Event.PREDEFENSE).first()
@@ -650,6 +665,7 @@ class PassedTeams(OrganizerAPIView):
                          'teams': [{'team_id': x['team_id'], 'team_title': x['team_title'], 'total': x['total'], 'submitted': x['submitted'], 'experts': x['experts'], 'absent': x['absent'], 'passed': x['passed']} for x in teams], 'warnings': []})
 
 
+@document_api_view('evaluation', 'Данные аудитории для печати', ('get',))
 class PrintSection(OrganizerAPIView):
     def get(self, request, section_id):
         section = EventSection.objects.select_related('event__evaluation_config__template').filter(pk=section_id).first()
@@ -663,6 +679,7 @@ class PrintSection(OrganizerAPIView):
                          'teams': [{'event_team_id': x.id, 'team_id': x.team_id, 'team_title': x.team.project.project_name, 'position': x.position} for x in teams]})
 
 
+@document_api_view('evaluation', 'Мероприятия эксперта', ('get',))
 class ExpertEvents(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -837,6 +854,7 @@ class ExpertRegistrationResponse(APIView):
                          'status': registration.status})
 
 
+@document_api_view('evaluation', 'Аудитория эксперта', ('get',))
 class ExpertSection(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -853,6 +871,7 @@ class ExpertSection(APIView):
                                     'my_evaluation': Evaluation.objects.filter(event_team=x, expert=request.user).values_list('status', flat=True).first() or 'none'} for x in teams]})
 
 
+@document_api_view('evaluation', 'Поиск экспертов', ('get',))
 class ExpertSearch(OrganizerAPIView):
     def get(self, request):
         query = request.query_params.get('search', '').strip()
@@ -865,6 +884,7 @@ class ExpertSearch(OrganizerAPIView):
                                                    'full_name': user.get_full_name() or user.username} for user in page])
 
 
+@document_api_view('evaluation', 'Оценка эксперта по команде', ('get', 'put'), body_methods=('put',))
 class ExpertEvaluation(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -927,7 +947,9 @@ def urlpatterns():
         path('templates/', TemplateListCreate.as_view()), path('templates/<int:pk>/', TemplateDetail.as_view()),
         path('templates/<int:pk>/duplicate/', TemplateDuplicate.as_view()),
         path('events/<int:event_id>/evaluation/', EventEvaluationSettings.as_view()),
-        *[path(f'events/<int:event_id>/{action}/', EvaluationTransition.as_view(), {'action': action}) for action in ('open', 'close', 'reopen')],
+        *[path(f'events/<int:event_id>/{action}/', document_action_view(
+            EvaluationTransition, 'post', f'evaluation_{action}_event', f'{action.title()} evaluation'), {'action': action})
+          for action in ('open', 'close', 'reopen')],
         path('events/<int:event_id>/sections/', SectionListCreate.as_view()), path('sections/<int:pk>/', SectionDetail.as_view()),
         path('sections/<int:section_id>/experts/', SectionExperts.as_view()), path('sections/<int:section_id>/teams/', SectionTeams.as_view()),
         path('events/<int:event_id>/teams/', EventTeams.as_view()), path('event-teams/<int:pk>/', EventTeamDetail.as_view()),

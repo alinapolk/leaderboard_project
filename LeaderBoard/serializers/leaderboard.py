@@ -1,4 +1,6 @@
 from rest_framework import serializers
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from LeaderBoard.models import Students, Projects
 from LeaderBoard.common.utils import get_full_name
 
@@ -27,10 +29,12 @@ class StudentLeaderBoardSerializer(serializers.ModelSerializer):
             'rating_score_sem',
         ]
 
-    def get_full_name(self, obj):
+    @extend_schema_field(serializers.CharField())
+    def get_full_name(self, obj) -> str:
         return get_full_name(obj.last_name, obj.first_name, obj.patronymic)
 
-    def get_total_medals(self, obj):
+    @extend_schema_field(serializers.IntegerField())
+    def get_total_medals(self, obj) -> int:
         return obj.student_medals_set.count()
 
 
@@ -55,6 +59,7 @@ class ProjectLeaderBoardSerializer(serializers.ModelSerializer):
             'team_id',
         ]
 
+    @extend_schema_field(OpenApiTypes.NUMBER)
     def get_total_hours(self, obj):
         team = obj.teams_set.first()
         if team:
@@ -64,10 +69,12 @@ class ProjectLeaderBoardSerializer(serializers.ModelSerializer):
             return result['total'] or 0
         return 0
 
-    def get_members_count(self, obj):
+    @extend_schema_field(serializers.IntegerField())
+    def get_members_count(self, obj) -> int:
         team = obj.teams_set.first()
         return team.student_teams_set.count() if team else 0
 
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
     def get_team_id(self, obj):
         team = obj.teams_set.first()
         return team.team_id if team else None

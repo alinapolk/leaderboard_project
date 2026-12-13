@@ -7,6 +7,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from LeaderBoard.common.api_errors import fail
 from LeaderBoard.common.permissions import IsOrganizer, has_role
+from LeaderBoard.common.openapi import document_api_view, document_action_view
+from drf_spectacular.types import OpenApiTypes
 from LeaderBoard.models import Student_Teams
 from events.models import Event, AuditLog
 from evaluations.models import EventEvaluation, EventTeam, EventSection
@@ -87,6 +89,7 @@ def schedule_payload(schedule, user=None):
             'unplaced': unplaced, 'issues': list(schedule.runs.first().issues) if schedule.runs.exists() else []}
 
 
+@document_api_view('schedule', 'Расписание мероприятия', ('get', 'post', 'patch', 'delete'), body_methods=('post', 'patch'))
 class ScheduleResource(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -197,6 +200,7 @@ class ScheduleResource(APIView):
         return Response(status=204)
 
 
+@document_api_view('schedule', 'Правило допуска команд', ('get', 'put'), body_methods=('put',))
 class AdmissionResource(OrganizerAPIView):
     def get(self, request, event_id):
         admission = EventAdmission.objects.filter(event_id=event_id).first()
@@ -223,6 +227,7 @@ class AdmissionResource(OrganizerAPIView):
         return Response({'event_id': event.id, 'statuses': admission.statuses, 'semester_start': admission.semester_start, 'semester_end': admission.semester_end})
 
 
+@document_api_view('schedule', 'Команды и правило допуска', ('get',))
 class TeamPool(OrganizerAPIView):
     def get(self, request, event_id):
         event = Event.objects.filter(pk=event_id, type=Event.PREDEFENSE).first()
@@ -243,6 +248,7 @@ class TeamPool(OrganizerAPIView):
         return Response(result)
 
 
+@document_api_view('schedule', 'Добавить допущенные команды', ('post',))
 class FillTeams(OrganizerAPIView):
     def post(self, request, event_id):
         event = Event.objects.filter(pk=event_id, type=Event.PREDEFENSE).first()
@@ -259,6 +265,7 @@ class FillTeams(OrganizerAPIView):
         return Response({'added': added})
 
 
+@document_api_view('schedule', 'Открыть сбор отметок наставников', ('post',))
 class CollectMarks(OrganizerAPIView):
     @transaction.atomic
     def post(self, request, event_id):
@@ -285,6 +292,7 @@ class CollectMarks(OrganizerAPIView):
         return Response({'status': schedule.status, 'marks_closes_at': schedule.marks_closes_at})
 
 
+@document_api_view('schedule', 'Отметки недоступности команд', ('get',))
 class UnavailabilityList(OrganizerAPIView):
     permission_classes = [IsAuthenticated]
 
@@ -300,6 +308,7 @@ class UnavailabilityList(OrganizerAPIView):
                           'review_status': m.review_status, 'author_id': m.marked_by_id} for m in qs.order_by('starts_at')])
 
 
+@document_api_view('schedule', 'Отметки недоступности своей команды', ('put',), body_methods=('put',))
 class TeamUnavailability(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -337,6 +346,7 @@ class TeamUnavailability(APIView):
                          'limit': limit, 'used': used})
 
 
+@document_api_view('schedule', 'Проверка отметки недоступности', ('post',))
 class MarkReview(OrganizerAPIView):
     @transaction.atomic
     def post(self, request, mark_id, action):
@@ -360,6 +370,7 @@ class MarkReview(OrganizerAPIView):
         return with_version(Response({'id': mark.id, 'review_status': mark.review_status}), schedule)
 
 
+@document_api_view('schedule', 'Построить расписание', ('post',), body_methods=('post',))
 class BuildSchedule(OrganizerAPIView):
     @transaction.atomic
     def post(self, request, event_id):
@@ -373,6 +384,7 @@ class BuildSchedule(OrganizerAPIView):
                                       'result': run.result, 'assignments': slots_payload(schedule), 'issues': issues}), schedule)
 
 
+@document_api_view('schedule', 'Назначить команду на слот', ('put',), body_methods=('put',))
 class Assignment(APIView):
     permission_classes = [IsAuthenticated, IsOrganizer]
 
@@ -405,6 +417,7 @@ class Assignment(APIView):
         return with_version(Response({'event_team_id': item.id, 'slot_id': slot.id, 'is_pinned': assignment.is_pinned}), schedule)
 
 
+@document_api_view('schedule', 'Обменять команды слотами', ('post',), body_methods=('post',))
 class SwapAssignments(OrganizerAPIView):
     @transaction.atomic
     def post(self, request, event_id):
@@ -429,6 +442,7 @@ class SwapAssignments(OrganizerAPIView):
         return with_version(Response({'message': 'Команды поменялись местами и закреплены.'}), schedule)
 
 
+@document_api_view('schedule', 'Добавить слоты в аудиторию', ('post',), body_methods=('post',))
 class AddSlots(OrganizerAPIView):
     @transaction.atomic
     def post(self, request, event_id, section_id):
@@ -454,6 +468,7 @@ class AddSlots(OrganizerAPIView):
         return with_version(Response({'added': need, 'run_id': run.id, 'issues': issues, 'schedule': schedule_payload(schedule)}), schedule)
 
 
+@document_api_view('schedule', 'Опубликовать расписание', ('post',))
 class PublishSchedule(OrganizerAPIView):
     @transaction.atomic
     def post(self, request, event_id):
@@ -486,6 +501,7 @@ class PublishSchedule(OrganizerAPIView):
         return with_version(Response({'status': schedule.status, 'published_at': schedule.published_at}), schedule)
 
 
+@document_api_view('schedule', 'Расписания моих команд', ('get',))
 class MySchedule(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -503,6 +519,7 @@ class MySchedule(APIView):
         return Response(rows)
 
 
+@document_api_view('schedule', 'Выступления моих команд', ('get',))
 class MyPerformances(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -528,7 +545,9 @@ def urlpatterns():
         path('events/<int:event_id>/', ScheduleResource.as_view()),
         path('events/<int:event_id>/collect/', CollectMarks.as_view()), path('events/<int:event_id>/unavailability/', UnavailabilityList.as_view()),
         path('events/<int:event_id>/teams/<int:event_team_id>/unavailability/', TeamUnavailability.as_view()),
-        *[path(f'events/<int:event_id>/unavailability/<int:mark_id>/{action}/', MarkReview.as_view(), {'action': action}) for action in ('accept', 'reject')],
+        *[path(f'events/<int:event_id>/unavailability/<int:mark_id>/{action}/', document_action_view(
+            MarkReview, 'post', f'schedule_mark_{action}', f'{action.title()} unavailability mark'), {'action': action})
+          for action in ('accept', 'reject')],
         path('events/<int:event_id>/build/', BuildSchedule.as_view()), path('events/<int:event_id>/assignments/<int:event_team_id>/', Assignment.as_view()),
         path('events/<int:event_id>/swap/', SwapAssignments.as_view()), path('events/<int:event_id>/sections/<int:section_id>/add-slots/', AddSlots.as_view()),
         path('events/<int:event_id>/publish/', PublishSchedule.as_view()), path('events/<int:event_id>/export.xlsx', ScheduleExport.as_view()),
@@ -536,6 +555,10 @@ def urlpatterns():
     ]
 
 
+@document_api_view('schedule', 'Выгрузить расписание в XLSX', ('get',),
+                   response_types={'get': {
+                       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': OpenApiTypes.BINARY,
+                   }})
 class ScheduleExport(OrganizerAPIView):
     def get(self, request, event_id):
         from openpyxl import Workbook

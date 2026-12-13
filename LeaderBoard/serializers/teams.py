@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 from LeaderBoard.models import Student_Teams, Teams
 from .projects import ProjectsShortSerializer
 from .students import StudentShortSerializer
@@ -21,7 +22,8 @@ class TeamsSerializer(serializers.ModelSerializer):
             'members_count',
         ]
 
-    def get_members_count(self, obj):
+    @extend_schema_field(serializers.IntegerField())
+    def get_members_count(self, obj) -> int:
         """Получение информации по количесву участников"""
         return obj.student_teams_set.count()
 
@@ -42,6 +44,7 @@ class TeamDetailSerializer(serializers.ModelSerializer):
             'members',
         ]
 
+    @extend_schema_field(serializers.ListField(child=serializers.JSONField()))
     def get_members(self, obj):
         """Формирует список участников"""
 

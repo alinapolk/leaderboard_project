@@ -11,6 +11,8 @@
 | Локальный API | `http://localhost:8000` |
 | OpenAPI JSON | `http://localhost:8000/api/schema/` |
 | Swagger UI | `http://localhost:8000/api/schema/swagger-ui/` |
+
+OpenAPI содержит все маршруты, включая action, multipart и файловые ответы. Для APIView, которые вручную собирают JSON, отдельные payload-ы и примеры подробно приведены в таблицах ниже.
 | Формат | JSON, UTF-8; для выгрузки расписания — XLSX |
 | Имена | `snake_case` |
 | Даты и время | дата `YYYY-MM-DD`, время `HH:MM`, дата-время ISO 8601 с timezone |

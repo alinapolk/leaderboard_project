@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 from LeaderBoard.models import Students
 from LeaderBoard.common.utils import get_full_name
 
@@ -29,7 +30,8 @@ class StudentsSerializer(serializers.ModelSerializer):
             'full_name',
         ]
 
-    def get_full_name(self, obj):
+    @extend_schema_field(serializers.CharField())
+    def get_full_name(self, obj) -> str:
         return get_full_name(obj.last_name, obj.first_name, obj.patronymic)
 
 
@@ -47,5 +49,6 @@ class StudentShortSerializer(serializers.ModelSerializer):
             'history_work_sem',
         ]
 
-    def get_full_name(self, obj):
+    @extend_schema_field(serializers.CharField())
+    def get_full_name(self, obj) -> str:
         return get_full_name(obj.last_name, obj.first_name, obj.patronymic)

@@ -129,13 +129,20 @@ def test_organizer_publishes_final_team_ranking_to_students(clients, users, team
     template = setup['template']
 
     second_team = Teams.objects.create(project=Projects.objects.create(project_name='Lower scored project'))
+    absent_team = Teams.objects.create(project=Projects.objects.create(project_name='Absent project'))
     added = clients['organizer'].post(
         f'/api/eval/events/{event_id}/teams/', {'team_id': second_team.team_id}, format='json')
     assert added.status_code == 201, added.data
+    absent_added = clients['organizer'].post(
+        f'/api/eval/events/{event_id}/teams/', {'team_id': absent_team.team_id}, format='json')
+    assert absent_added.status_code == 201, absent_added.data
     assign_teams = clients['organizer'].put(
         f'/api/eval/sections/{section_id}/teams/',
-        {'team_ids': [team.team_id, second_team.team_id]}, format='json')
+        {'team_ids': [team.team_id, second_team.team_id, absent_team.team_id]}, format='json')
     assert assign_teams.status_code == 200, assign_teams.data
+    absent_participation = Event.objects.get(pk=event_id).event_teams.get(team=absent_team)
+    absent_participation.absent = True
+    absent_participation.save(update_fields=['absent'])
 
     rubric = Template.objects.get(pk=template['id'])
     criterion_row = rubric.criteria.first()
@@ -154,6 +161,10 @@ def test_organizer_publishes_final_team_ranking_to_students(clients, users, team
     hidden = clients['student'].get(f'/api/eval/events/{event_id}/public-results/')
     assert hidden.status_code == 409
     assert hidden.data['error']['code'] == 'results_not_published'
+    assert clients['anonymous'].get(
+        f'/api/eval/events/{event_id}/public-results/').status_code == 401
+    assert clients['anonymous'].post(
+        f'/api/eval/events/{event_id}/results/publish/', {}, format='json').status_code == 401
 
     EventEvaluation.objects.filter(event_id=event_id).update(status='closed')
     published = clients['organizer'].post(f'/api/eval/events/{event_id}/results/publish/', {}, format='json')
@@ -162,7 +173,11 @@ def test_organizer_publishes_final_team_ranking_to_students(clients, users, team
     response = clients['student'].get(f'/api/eval/events/{event_id}/public-results/')
     assert response.status_code == 200, response.data
     assert [(row['team_id'], row['rank'], row['total']) for row in response.data['results']] == [
-        (team.team_id, 1, 5.0), (second_team.team_id, 2, 0.0),
+        (team.team_id, 1, 5.0), (second_team.team_id, 2, 0.0), (absent_team.team_id, 3, None),
     ]
     assert response.data['results'][0]['passed'] is True
     assert 'comment' not in response.data['results'][0]
+    absent_result = response.data['results'][2]
+    assert absent_result['absent'] is True
+    assert absent_result['incomplete'] is True
+    assert absent_result['passed'] is False

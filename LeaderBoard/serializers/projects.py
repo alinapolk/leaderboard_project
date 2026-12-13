@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 from LeaderBoard.models import Projects
 
 
@@ -31,6 +32,7 @@ class ProjectsSerializer(serializers.ModelSerializer):
             'team_info',
         ]
 
+    @extend_schema_field(serializers.JSONField(allow_null=True))
     def get_team_info(self, obj):
         """Получаем информацию о команде проекта"""
         team = obj.teams_set.first() # Берем первую команду

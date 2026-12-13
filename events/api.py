@@ -15,9 +15,11 @@ from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.types import OpenApiTypes
 from LeaderBoard.common.api_errors import fail
 from LeaderBoard.common.permissions import IsOrganizer, has_role, assign_group
 from LeaderBoard.common.pagination import StandardResultsSetPagination
+from LeaderBoard.common.openapi import document_api_view
 from .models import Event, AcceleratorTrack, TrackTrainer, TrackEnrollment, TrackMaterial, AuditLog
 from .models import AccountInvitation
 from .extensions import validate_publish, published, enrich_announcement
@@ -47,6 +49,7 @@ class OrganizerAPIView(APIView):
     permission_classes = [IsAuthenticated, IsOrganizer]
 
 
+@document_api_view('events', 'Мероприятия', ('get', 'post'), body_methods=('post',))
 class EventListCreate(OrganizerAPIView):
     pagination_class = StandardResultsSetPagination
 
@@ -104,6 +107,7 @@ class EventListCreate(OrganizerAPIView):
         return Response(EventSerializer(event).data, status=status.HTTP_201_CREATED)
 
 
+@document_api_view('events', 'Карточка мероприятия', ('get', 'patch', 'delete'), body_methods=('patch',))
 class EventDetail(OrganizerAPIView):
     def get_object(self, pk):
         try:
@@ -149,6 +153,7 @@ class EventDetail(OrganizerAPIView):
         return Response(status=204)
 
 
+@document_api_view('events', 'Публикация мероприятия', ('post',))
 class EventPublish(OrganizerAPIView):
     @transaction.atomic
     def post(self, request, pk):
@@ -167,6 +172,7 @@ class EventPublish(OrganizerAPIView):
         return Response(EventSerializer(event).data)
 
 
+@document_api_view('events', 'Направления акселератора', ('get', 'post'), body_methods=('post',))
 class TrackListCreate(OrganizerAPIView):
     def get(self, request, event_id):
         return Response(TrackSerializer(AcceleratorTrack.objects.filter(event_id=event_id).prefetch_related('trainers__user', 'enrollments'), many=True).data)
@@ -187,6 +193,7 @@ class TrackListCreate(OrganizerAPIView):
         return Response(TrackSerializer(track).data, status=201)
 
 
+@document_api_view('events', 'Направление акселератора', ('patch', 'delete'), body_methods=('patch',))
 class TrackDetail(OrganizerAPIView):
     def patch(self, request, pk):
         try:
@@ -223,6 +230,7 @@ class TrackDetail(OrganizerAPIView):
         return Response(status=204)
 
 
+@document_api_view('events', 'Назначение тренера направлению', ('post',), body_methods=('post',))
 class TrackTrainerCreate(OrganizerAPIView):
     def post(self, request, track_id):
         try:
@@ -238,6 +246,7 @@ class TrackTrainerCreate(OrganizerAPIView):
         return Response(TrainerSerializer(trainer).data, status=201 if created else 200)
 
 
+@document_api_view('events', 'Связь тренера с направлением', ('patch', 'delete'), body_methods=('patch',))
 class TrainerDetail(OrganizerAPIView):
     def patch(self, request, pk):
         trainer = TrackTrainer.objects.filter(pk=pk).first()
@@ -260,6 +269,7 @@ class TrainerDetail(OrganizerAPIView):
         return Response(status=204)
 
 
+@document_api_view('events', 'Поиск пользователей', ('get',))
 class UserSearch(OrganizerAPIView):
     def get(self, request):
         query = request.query_params.get('search', '').strip()
@@ -271,6 +281,7 @@ class UserSearch(OrganizerAPIView):
         return paginator.get_paginated_response(UserSearchSerializer(page, many=True).data)
 
 
+@document_api_view('events', 'Приглашение пользователя', ('post',), body_methods=('post',))
 class InvitationCreate(OrganizerAPIView):
     def post(self, request):
         email = str(request.data.get('email', '')).strip().lower()
@@ -291,6 +302,7 @@ class InvitationCreate(OrganizerAPIView):
                          'token': raw_token, 'expires_at': invite.expires_at}, status=201)
 
 
+@document_api_view('authentication', 'Принятие приглашения', ('post',), body_methods=('post',))
 class InvitationAccept(APIView):
     permission_classes = []
 
@@ -324,6 +336,7 @@ class InvitationAccept(APIView):
                          'roles': [invite.role]}, status=201)
 
 
+@document_api_view('events', 'Список анонсов', ('get',))
 class Announcements(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -342,6 +355,7 @@ class Announcements(APIView):
         return paginator.get_paginated_response(results)
 
 
+@document_api_view('events', 'Карточка анонса', ('get',))
 class AnnouncementDetail(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -356,6 +370,7 @@ class AnnouncementDetail(APIView):
         return Response(enrich_announcement(event, request.user, data))
 
 
+@document_api_view('events', 'Управление записью акселератора', ('post',))
 class RegistrationControl(OrganizerAPIView):
     def post(self, request, event_id, action):
         if action not in ('open', 'close'):
@@ -369,6 +384,7 @@ class RegistrationControl(OrganizerAPIView):
         return Response({'registration_status': effective_registration(event)})
 
 
+@document_api_view('events', 'Запись студента на направление', ('post', 'put', 'delete'), body_methods=('post', 'put'))
 class EnrollmentView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -414,6 +430,7 @@ class EnrollmentView(APIView):
         return self.mutate(request, event_id, 'delete')
 
 
+@document_api_view('events', 'Список записавшихся студентов', ('get',))
 class EnrollmentList(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -434,6 +451,7 @@ class EnrollmentList(APIView):
         return Response(rows)
 
 
+@document_api_view('events', 'Мои направления тренера', ('get',))
 class MyTrainings(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -465,6 +483,8 @@ def verify_material(upload):
     fail('unsupported_file_type', 'Поддерживаются только файлы PDF и PPTX.', 415)
 
 
+@document_api_view('events', 'Материалы направления', ('post',), body_methods=('post',),
+                   body_media_types={'post': 'multipart/form-data'})
 class TrackMaterialListCreate(APIView):
     permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser]
@@ -485,6 +505,11 @@ class TrackMaterialListCreate(APIView):
         return Response(TrackMaterialSerializer(material).data, status=201)
 
 
+@document_api_view('events', 'Материал мероприятия', ('get', 'delete'),
+                   response_types={'get': {
+                       'application/pdf': OpenApiTypes.BINARY,
+                       'application/vnd.openxmlformats-officedocument.presentationml.presentation': OpenApiTypes.BINARY,
+                   }})
 class MaterialDetail(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -512,6 +537,16 @@ class MaterialDetail(APIView):
         return FileResponse(material.file.open('rb'), as_attachment=True, filename=material.file.name.rsplit('/', 1)[-1], content_type=material.mime)
 
 
+@document_api_view('events', 'Скачать материал акселератора', ('get',),
+                   response_types={'get': {
+                       'application/pdf': OpenApiTypes.BINARY,
+                       'application/vnd.openxmlformats-officedocument.presentationml.presentation': OpenApiTypes.BINARY,
+                   }})
+class MaterialDownload(MaterialDetail):
+    http_method_names = ['get', 'head', 'options']
+
+
+@document_api_view('events', 'Материалы мероприятия', ('get',))
 class EventMaterials(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -545,5 +580,5 @@ def urlpatterns():
         path('events/<int:event_id>/registration/<str:action>/', RegistrationControl.as_view()),
         path('events/<int:event_id>/enrollment/', EnrollmentView.as_view()), path('tracks/<int:track_id>/enrollments/', EnrollmentList.as_view()),
         path('tracks/<int:track_id>/materials/', TrackMaterialListCreate.as_view()), path('materials/<int:pk>/', MaterialDetail.as_view()),
-        path('events/<int:event_id>/materials/', EventMaterials.as_view()), path('materials/<int:pk>/download/', MaterialDetail.as_view()),
+        path('events/<int:event_id>/materials/', EventMaterials.as_view()), path('materials/<int:pk>/download/', MaterialDownload.as_view()),
     ]
