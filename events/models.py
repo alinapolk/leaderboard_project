@@ -127,3 +127,24 @@ class AccountInvitation(models.Model):
     class Meta:
         ordering = ['-created_at']
 
+
+class ExpertEventRegistration(models.Model):
+    STATUS_CHOICES = [
+        ('registered', 'Зарегистрирован'),
+        ('awaiting_confirmation', 'Ожидает подтверждения'),
+        ('confirmed', 'Подтвердил участие'),
+        ('declined', 'Отказался'),
+    ]
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name='expert_registrations')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='event_registrations')
+    status = models.CharField(max_length=24, choices=STATUS_CHOICES, default='registered')
+    reminder_sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+        constraints = [models.UniqueConstraint(fields=['event', 'user'], name='events_expert_registration_unique')]
+        indexes = [models.Index(fields=['event', 'status'], name='events_expe_event_i_19f0e2_idx')]
+

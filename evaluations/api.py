@@ -3,16 +3,17 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Avg, Count, Sum, Q
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import extend_schema, inline_serializer
 from LeaderBoard.common.api_errors import fail
 from LeaderBoard.common.permissions import IsOrganizer, has_role, assign_group
 from LeaderBoard.common.pagination import StandardResultsSetPagination
 from LeaderBoard.models import Teams, Student_Teams
-from events.models import Event, AuditLog, TrackTrainer
+from events.models import Event, AuditLog, TrackTrainer, ExpertEventRegistration
 from events.api import audit
 from .models import Template, Criterion, CriterionLevel, EventEvaluation, EventSection, SectionExpert, EventTeam, Evaluation, EvaluationScore
 from .serializers import TemplateSerializer, SectionSerializer, EvaluationSerializer
@@ -255,6 +256,13 @@ class SectionExperts(OrganizerAPIView):
                 fail('expert_already_in_event', 'Эксперт уже назначен в другую аудиторию мероприятия.', 409)
         existing = {x.user_id: x for x in section.expert_assignments.select_related('user').all()}
         requested = set(ids)
+        new_user_ids = requested - set(existing)
+        registered_ids = set(ExpertEventRegistration.objects.filter(
+            event=section.event, user_id__in=new_user_ids
+        ).values_list('user_id', flat=True))
+        if registered_ids != new_user_ids:
+            fail('expert_not_registered', 'Новых экспертов можно назначить только после их регистрации на мероприятие.',
+                 409, {'user_ids': sorted(new_user_ids - registered_ids)})
         for user_id, assignment in existing.items():
             if user_id in requested:
                 continue
@@ -274,6 +282,15 @@ class SectionExperts(OrganizerAPIView):
 class EventTeams(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=['evaluation'], summary='Команды мероприятия',
+        responses=inline_serializer(name='EventTeamParticipation', fields={
+            'event_team_id': serializers.IntegerField(), 'team_id': serializers.IntegerField(),
+            'team_title': serializers.CharField(), 'section_id': serializers.IntegerField(allow_null=True),
+            'position': serializers.IntegerField(allow_null=True), 'order_source': serializers.CharField(),
+            'absent': serializers.BooleanField(),
+        }, many=True),
+    )
     def get(self, request, event_id):
         qs = EventTeam.objects.filter(event_id=event_id).select_related('team__project', 'section')
         if not has_role(request.user, 'organizer'):
@@ -283,6 +300,15 @@ class EventTeams(APIView):
         return Response([{'event_team_id': x.id, 'team_id': x.team_id, 'team_title': x.team.project.project_name,
                           'section_id': x.section_id, 'position': x.position, 'order_source': x.order_source, 'absent': x.absent} for x in qs])
 
+    @extend_schema(
+        tags=['evaluation'], summary='Записать команду на мероприятие',
+        request=inline_serializer(name='RegisterTeamForEvent', fields={'team_id': serializers.IntegerField()}),
+        responses={201: inline_serializer(name='RegisteredEventTeam', fields={
+            'event_team_id': serializers.IntegerField(), 'team_id': serializers.IntegerField(),
+            'section_id': serializers.IntegerField(allow_null=True), 'position': serializers.IntegerField(allow_null=True),
+            'order_source': serializers.CharField(), 'absent': serializers.BooleanField(),
+        })},
+    )
     def post(self, request, event_id):
         if not has_role(request.user, 'organizer') and not has_role(request.user, 'mentor'):
             fail('permission_denied', 'Записать команду может организатор или её наставник.', 403)
@@ -311,6 +337,17 @@ class EventTeams(APIView):
 class MyTeamEvents(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=['evaluation'], summary='Мероприятия моих команд',
+        responses=inline_serializer(name='MyTeamEvent', fields={
+            'event_id': serializers.IntegerField(), 'title': serializers.CharField(),
+            'type': serializers.CharField(), 'event_date': serializers.DateField(),
+            'start_time': serializers.TimeField(), 'end_time': serializers.TimeField(),
+            'place': serializers.CharField(), 'team_id': serializers.IntegerField(),
+            'team_title': serializers.CharField(), 'evaluation_status': serializers.CharField(allow_null=True),
+            'result': serializers.JSONField(allow_null=True),
+        }, many=True),
+    )
     def get(self, request):
         if not has_role(request.user, 'student'):
             fail('permission_denied', 'События команд доступны студентам.', 403)
@@ -329,7 +366,7 @@ class MyTeamEvents(APIView):
             if config and config.status == 'closed':
                 submitted = list(item.evaluations.filter(status='submitted').prefetch_related('scores'))
                 totals = [evaluation.total for evaluation in submitted]
-                total = sum(totals) / len(totals) if totals else None
+                total = sum(totals) / len(totals) if totals and not item.absent else None
                 result = {
                     'total': total,
                     'absent': item.absent,
@@ -508,6 +545,97 @@ class EventResults(OrganizerAPIView):
         return Response({'event_id': event.id, 'passing_score': config.passing_score if config else None, 'results': result})
 
 
+class PublishEventResults(OrganizerAPIView):
+    @extend_schema(
+        tags=['evaluation'], summary='Опубликовать результаты мероприятия', request=None,
+        responses=inline_serializer(name='PublishEventResultsResponse', fields={
+            'event_id': serializers.IntegerField(), 'results_published_at': serializers.DateTimeField(),
+        }),
+    )
+    @transaction.atomic
+    def post(self, request, event_id):
+        config = EventEvaluation.objects.select_for_update().select_related('event').filter(
+            event_id=event_id).first()
+        if not config:
+            fail('not_found', 'Настройки оценивания не найдены.', 404)
+        if config.event.type not in (Event.PREDEFENSE, Event.DEFENSE):
+            fail('not_evaluable_type', 'Публикация результатов доступна только для предзащиты и защиты.', 422)
+        if config.status != 'closed':
+            fail('event_not_closed', 'Сначала закройте приём оценок.', 409)
+        if config.results_published_at is None:
+            config.results_published_at = timezone.now()
+            config.save(update_fields=['results_published_at', 'updated_at'])
+            audit(request.user, 'event_results_published', config.event,
+                  after={'results_published_at': config.results_published_at.isoformat()})
+        return Response({'event_id': config.event_id,
+                         'results_published_at': config.results_published_at})
+
+
+class PublicEventResults(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=['evaluation'], summary='Опубликованный рейтинг команд мероприятия',
+        responses=inline_serializer(name='PublicEventResultsResponse', fields={
+            'event_id': serializers.IntegerField(), 'title': serializers.CharField(),
+            'type': serializers.CharField(), 'event_date': serializers.DateField(),
+            'results_published_at': serializers.DateTimeField(), 'passing_score': serializers.IntegerField(allow_null=True),
+            'results': serializers.ListField(child=serializers.JSONField()),
+        }),
+    )
+    def get(self, request, event_id):
+        event = Event.objects.filter(pk=event_id, publication_status='published').first()
+        if not event:
+            fail('not_found', 'Мероприятие не найдено.', 404)
+        config = EventEvaluation.objects.filter(event=event, status='closed').first()
+        if not config or config.results_published_at is None:
+            fail('results_not_published', 'Итоги ещё не опубликованы.', 409)
+
+        rows = []
+        participations = event.event_teams.select_related('team__project', 'section').prefetch_related(
+            'evaluations__scores')
+        for item in participations:
+            submitted = [evaluation for evaluation in item.evaluations.all()
+                         if evaluation.status == 'submitted']
+            totals = [evaluation.total for evaluation in submitted]
+            total = sum(totals) / len(totals) if totals and not item.absent else None
+            experts_count = item.section.expert_assignments.count() if item.section_id else 0
+            if item.section_id:
+                submitted_expert_ids = {evaluation.expert_id for evaluation in submitted}
+                assigned_expert_ids = set(item.section.expert_assignments.values_list('user_id', flat=True))
+                experts_count = len(submitted_expert_ids | assigned_expert_ids)
+            rows.append({
+                'team_id': item.team_id,
+                'team_title': item.team.project.project_name,
+                'total': total,
+                'submitted': len(submitted),
+                'experts': experts_count,
+                'incomplete': len(submitted) < experts_count,
+                'absent': item.absent,
+                'passed': (bool(not item.absent and total is not None and total >= config.passing_score)
+                           if event.type == Event.PREDEFENSE else None),
+            })
+        rows.sort(key=lambda row: (row['total'] is None, -(row['total'] or 0), row['team_title'].casefold(), row['team_id']))
+        previous_total = object()
+        rank = 0
+        for position, row in enumerate(rows, start=1):
+            if row['total'] is not None and row['total'] == previous_total:
+                row['rank'] = rank
+            else:
+                rank = position
+                row['rank'] = rank
+            previous_total = row['total']
+        return Response({
+            'event_id': event.id,
+            'title': event.title,
+            'type': event.type,
+            'event_date': event.event_date,
+            'results_published_at': config.results_published_at,
+            'passing_score': config.passing_score if event.type == Event.PREDEFENSE else None,
+            'results': rows,
+        })
+
+
 class PassedTeams(OrganizerAPIView):
     def get(self, request, event_id):
         event = Event.objects.filter(pk=event_id, type=Event.PREDEFENSE).first()
@@ -545,6 +673,168 @@ class ExpertEvents(APIView):
         return Response([{'event_id': e.id, 'title': e.title, 'event_date': e.event_date,
                           'sections': [{'id': s.id, 'room': s.room, 'teams_count': s.event_teams.exclude(absent=True).count(),
                                        'evaluated': Evaluation.objects.filter(event_team__section=s, expert=request.user, status='submitted').count()} for s in e.sections.filter(expert_assignments__user=request.user)]} for e in events])
+
+
+class ExpertEventRegistrationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=['expert registration'], summary='Зарегистрироваться экспертом', request=None,
+        responses={200: inline_serializer(name='ExistingExpertRegistration', fields={
+            'id': serializers.IntegerField(), 'event_id': serializers.IntegerField(),
+            'status': serializers.CharField(), 'reminder_sent_at': serializers.DateTimeField(allow_null=True),
+        }), 201: inline_serializer(name='CreatedExpertRegistration', fields={
+            'id': serializers.IntegerField(), 'event_id': serializers.IntegerField(),
+            'status': serializers.CharField(), 'reminder_sent_at': serializers.DateTimeField(allow_null=True),
+        })},
+    )
+    def post(self, request, event_id):
+        if not has_role(request.user, 'expert'):
+            fail('permission_denied', 'Регистрироваться на мероприятие могут эксперты.', 403)
+        if not request.user.email:
+            fail('email_required', 'Для регистрации эксперта укажите email в профиле.', 422)
+        event = Event.objects.filter(pk=event_id, type__in=[Event.PREDEFENSE, Event.DEFENSE]).first()
+        if not event:
+            fail('not_found', 'Мероприятие не найдено.', 404)
+        if event.publication_status != 'published':
+            fail('event_not_published', 'Регистрация доступна после публикации мероприятия.', 409)
+        start = timezone.make_aware(
+            datetime.combine(event.event_date, event.start_time), timezone.get_current_timezone())
+        if start <= timezone.now():
+            fail('registration_closed', 'Регистрация на мероприятие завершена.', 409)
+        config = getattr(event, 'evaluation_config', None)
+        if not config or config.status != 'draft':
+            fail('registration_closed', 'Регистрация завершена после открытия оценивания.', 409)
+        registration, created = ExpertEventRegistration.objects.get_or_create(
+            event=event, user=request.user)
+        if not created and registration.status == 'declined':
+            registration.status = 'registered'
+            registration.reminder_sent_at = None
+            registration.save(update_fields=['status', 'reminder_sent_at', 'updated_at'])
+            created = True
+        return Response({
+            'id': registration.id,
+            'event_id': event.id,
+            'status': registration.status,
+            'reminder_sent_at': registration.reminder_sent_at,
+        }, status=201 if created else 200)
+
+
+class EventExpertRegistrations(OrganizerAPIView):
+    @extend_schema(
+        tags=['expert registration'], summary='Регистрации экспертов мероприятия',
+        responses=inline_serializer(name='EventExpertRegistration', fields={
+            'id': serializers.IntegerField(), 'user_id': serializers.IntegerField(),
+            'username': serializers.CharField(), 'full_name': serializers.CharField(),
+            'email': serializers.EmailField(allow_blank=True), 'status': serializers.CharField(),
+            'registered_at': serializers.DateTimeField(), 'reminder_sent_at': serializers.DateTimeField(allow_null=True),
+        }, many=True),
+    )
+    def get(self, request, event_id):
+        event = Event.objects.filter(pk=event_id).first()
+        if not event:
+            fail('not_found', 'Мероприятие не найдено.', 404)
+        registrations = ExpertEventRegistration.objects.filter(event=event).select_related('user')
+        return Response([{
+            'id': row.id,
+            'user_id': row.user_id,
+            'username': row.user.username,
+            'full_name': row.user.get_full_name() or row.user.username,
+            'email': row.user.email,
+            'status': row.status,
+            'registered_at': row.created_at,
+            'reminder_sent_at': row.reminder_sent_at,
+        } for row in registrations])
+
+
+class MyExpertRegistrations(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=['expert registration'], summary='Мои регистрации эксперта',
+        responses=inline_serializer(name='MyExpertRegistration', fields={
+            'id': serializers.IntegerField(), 'event_id': serializers.IntegerField(),
+            'title': serializers.CharField(), 'event_date': serializers.DateField(),
+            'start_time': serializers.TimeField(), 'end_time': serializers.TimeField(),
+            'place': serializers.CharField(), 'status': serializers.CharField(),
+            'reminder_sent_at': serializers.DateTimeField(allow_null=True),
+            'assignment': serializers.JSONField(allow_null=True),
+        }, many=True),
+    )
+    def get(self, request):
+        if not has_role(request.user, 'expert'):
+            fail('permission_denied', 'Раздел доступен экспертам.', 403)
+        registrations = ExpertEventRegistration.objects.filter(user=request.user).select_related('event')
+        rows = []
+        for registration in registrations:
+            event = registration.event
+            section = EventSection.objects.filter(
+                event=event, expert_assignments__user=request.user).first()
+            sessions = []
+            if section:
+                from schedule.models import EventSlot
+                slots = EventSlot.objects.filter(
+                    section=section, assignment__event_team__section=section
+                ).select_related('assignment__event_team__team__project').order_by('starts_at')
+                sessions = [{
+                    'team_id': slot.assignment.event_team.team_id,
+                    'team_title': slot.assignment.event_team.team.project.project_name,
+                    'starts_at': slot.starts_at,
+                    'ends_at': slot.ends_at,
+                } for slot in slots]
+            rows.append({
+                'id': registration.id,
+                'event_id': event.id,
+                'title': event.title,
+                'event_date': event.event_date,
+                'start_time': event.start_time,
+                'end_time': event.end_time,
+                'place': event.place,
+                'status': registration.status,
+                'reminder_sent_at': registration.reminder_sent_at,
+                'assignment': ({
+                    'section_id': section.id,
+                    'room': section.room,
+                    'address': event.place,
+                    'sessions': sessions,
+                } if section else None),
+            })
+        return Response(rows)
+
+
+class ExpertRegistrationResponse(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=['expert registration'], summary='Подтвердить или отклонить участие', request=None,
+        responses=inline_serializer(name='ExpertRegistrationStatus', fields={
+            'id': serializers.IntegerField(), 'event_id': serializers.IntegerField(), 'status': serializers.CharField(),
+        }),
+    )
+    @transaction.atomic
+    def post(self, request, registration_id, action):
+        if not has_role(request.user, 'expert'):
+            fail('permission_denied', 'Подтверждать участие могут эксперты.', 403)
+        if action not in ('confirm', 'decline'):
+            fail('not_found', 'Действие не найдено.', 404)
+        registration = ExpertEventRegistration.objects.select_for_update().select_related('event').filter(
+            pk=registration_id, user=request.user).first()
+        if not registration:
+            fail('not_found', 'Регистрация эксперта не найдена.', 404)
+        if registration.status == 'declined':
+            fail('registration_closed', 'Эта регистрация уже отменена. Зарегистрируйтесь повторно.', 409)
+        start = timezone.make_aware(
+            datetime.combine(registration.event.event_date, registration.event.start_time),
+            timezone.get_current_timezone())
+        if start <= timezone.now():
+            fail('registration_closed', 'Подтвердить или отменить участие уже нельзя.', 409)
+        before = registration.status
+        registration.status = 'confirmed' if action == 'confirm' else 'declined'
+        registration.save(update_fields=['status', 'updated_at'])
+        audit(request.user, f'expert_registration_{action}', registration.event,
+              before={'status': before}, after={'status': registration.status})
+        return Response({'id': registration.id, 'event_id': registration.event_id,
+                         'status': registration.status})
 
 
 class ExpertSection(APIView):
@@ -643,8 +933,14 @@ def urlpatterns():
         path('events/<int:event_id>/teams/', EventTeams.as_view()), path('event-teams/<int:pk>/', EventTeamDetail.as_view()),
         path('my/team-events/', MyTeamEvents.as_view()),
         path('events/<int:event_id>/teams/import/', TeamImport.as_view()), path('events/<int:event_id>/results/', EventResults.as_view()),
+        path('events/<int:event_id>/results/publish/', PublishEventResults.as_view()),
+        path('events/<int:event_id>/public-results/', PublicEventResults.as_view()),
         path('events/<int:event_id>/passed-teams/', PassedTeams.as_view()), path('sections/<int:section_id>/print/', PrintSection.as_view()),
         path('my/events/', ExpertEvents.as_view()), path('my/sections/<int:section_id>/', ExpertSection.as_view()),
+        path('events/<int:event_id>/expert-registration/', ExpertEventRegistrationView.as_view()),
+        path('events/<int:event_id>/expert-registrations/', EventExpertRegistrations.as_view()),
+        path('my/expert-registrations/', MyExpertRegistrations.as_view()),
+        path('my/expert-registrations/<int:registration_id>/<str:action>/', ExpertRegistrationResponse.as_view()),
         path('my/event-teams/<int:event_team_id>/evaluation/', ExpertEvaluation.as_view()),
         path('experts/', ExpertSearch.as_view()),
     ]

@@ -16,6 +16,10 @@ def users(db):
     organizer.groups.add(organizer_group)
 
     expert = User.objects.create_user(username='test-expert', password='Expert-pass-2026!')
+    expert.email = 'registered-expert@example.test'
+    expert.save(update_fields=['email'])
+    expert_group, _ = Group.objects.get_or_create(name='expert')
+    expert.groups.add(expert_group)
     trainer = User.objects.create_user(username='test-trainer', password='Trainer-pass-2026!')
     mentor = User.objects.create_user(username='test-mentor', password='Mentor-pass-2026!')
     student = User.objects.create_user(username='test-student', password='Student-pass-2026!')

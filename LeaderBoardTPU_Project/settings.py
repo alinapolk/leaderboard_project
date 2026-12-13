@@ -185,7 +185,22 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'schedule.clear_expired_unavailability_reasons',
         'schedule': crontab(hour=3, minute=30),
     },
+    'expert-confirmation-reminders': {
+        'task': 'events.send_expert_confirmation_reminders',
+        'schedule': crontab(minute='*/15'),
+    },
 }
+
+# SMTP values can be supplied through the Docker environment. Local runs print
+# email bodies into the worker log instead of trying to contact an SMTP server.
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+EMAIL_HOST = os.getenv('EMAIL_HOST', '')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True') == 'True'
+EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', 'False') == 'True'
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'noreply@leaderboard.local')
 
 # ============================================================
 # ИНТЕГРАЦИИ С ВНЕШНИМИ API

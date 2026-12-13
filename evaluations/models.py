@@ -51,6 +51,7 @@ class EventEvaluation(models.Model):
     status = models.CharField(max_length=10, choices=[('draft', 'Не открыт'), ('open', 'Активно'), ('closed', 'Завершён')], default='draft')
     passing_score = models.PositiveIntegerField(null=True, blank=True)
     source_event = models.OneToOneField(Event, null=True, blank=True, on_delete=models.PROTECT, related_name='created_defense_config')
+    results_published_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

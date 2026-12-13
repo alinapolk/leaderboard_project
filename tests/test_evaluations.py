@@ -3,6 +3,8 @@ from datetime import timedelta
 from django.utils import timezone
 
 from events.models import Event
+from evaluations.models import Evaluation, EvaluationScore, EventEvaluation, Template
+from LeaderBoard.models import Projects, Teams
 
 from .conftest import add_team_to_section, create_predefense, create_template
 
@@ -11,6 +13,12 @@ def prepare_evaluable_event(clients, users, team):
     template = create_template(clients['organizer'])
     event = create_predefense(clients['organizer'], template['id'])
     event_id = event['id']
+
+    published = clients['organizer'].post(f'/api/events/{event_id}/publish/', {}, format='json')
+    assert published.status_code == 200, published.data
+    registration = clients['expert'].post(
+        f'/api/eval/events/{event_id}/expert-registration/', {}, format='json')
+    assert registration.status_code in (200, 201), registration.data
 
     section = clients['organizer'].post(f'/api/eval/events/{event_id}/sections/', {'room': 'Test room'}, format='json')
     assert section.status_code == 201, section.data
@@ -97,3 +105,64 @@ def test_expert_cannot_read_an_unassigned_section(clients, users, team):
     response = other_expert.get(f"/api/eval/my/sections/{setup['section_id']}/")
 
     assert response.status_code == 403, response.data
+
+
+def test_organizer_can_only_assign_registered_new_experts(clients, users, team):
+    template = create_template(clients['organizer'])
+    event = create_predefense(clients['organizer'], template['id'])
+    assert clients['organizer'].post(f"/api/events/{event['id']}/publish/", {}, format='json').status_code == 200
+    section = clients['organizer'].post(
+        f"/api/eval/events/{event['id']}/sections/", {'room': 'Test room'}, format='json')
+
+    response = clients['organizer'].put(
+        f"/api/eval/sections/{section.data['id']}/experts/",
+        {'user_ids': [users['expert'].id]}, format='json')
+    assert response.status_code == 409
+    assert response.data['error']['code'] == 'expert_not_registered'
+
+
+def test_organizer_publishes_final_team_ranking_to_students(clients, users, team):
+    setup = prepare_evaluable_event(clients, users, team)
+    event_id = setup['event']['id']
+    event_team_id = setup['event_team']['event_team_id']
+    section_id = setup['section_id']
+    template = setup['template']
+
+    second_team = Teams.objects.create(project=Projects.objects.create(project_name='Lower scored project'))
+    added = clients['organizer'].post(
+        f'/api/eval/events/{event_id}/teams/', {'team_id': second_team.team_id}, format='json')
+    assert added.status_code == 201, added.data
+    assign_teams = clients['organizer'].put(
+        f'/api/eval/sections/{section_id}/teams/',
+        {'team_ids': [team.team_id, second_team.team_id]}, format='json')
+    assert assign_teams.status_code == 200, assign_teams.data
+
+    rubric = Template.objects.get(pk=template['id'])
+    criterion_row = rubric.criteria.first()
+    winning = Evaluation.objects.create(
+        event_team_id=event_team_id, expert=users['expert'], status='submitted', comment='private comment')
+    EvaluationScore.objects.create(evaluation=winning, criterion=criterion_row, score=5)
+    second_event_team = Event.objects.get(pk=event_id).event_teams.get(team=second_team)
+    lower = Evaluation.objects.create(
+        event_team=second_event_team, expert=users['expert'], status='submitted')
+    EvaluationScore.objects.create(evaluation=lower, criterion=criterion_row, score=0)
+
+    before_close = clients['organizer'].post(f'/api/eval/events/{event_id}/results/publish/', {}, format='json')
+    assert before_close.status_code == 409
+    assert before_close.data['error']['code'] == 'event_not_closed'
+
+    hidden = clients['student'].get(f'/api/eval/events/{event_id}/public-results/')
+    assert hidden.status_code == 409
+    assert hidden.data['error']['code'] == 'results_not_published'
+
+    EventEvaluation.objects.filter(event_id=event_id).update(status='closed')
+    published = clients['organizer'].post(f'/api/eval/events/{event_id}/results/publish/', {}, format='json')
+    assert published.status_code == 200, published.data
+
+    response = clients['student'].get(f'/api/eval/events/{event_id}/public-results/')
+    assert response.status_code == 200, response.data
+    assert [(row['team_id'], row['rank'], row['total']) for row in response.data['results']] == [
+        (team.team_id, 1, 5.0), (second_team.team_id, 2, 0.0),
+    ]
+    assert response.data['results'][0]['passed'] is True
+    assert 'comment' not in response.data['results'][0]
