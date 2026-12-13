@@ -271,23 +271,85 @@ class SectionExperts(OrganizerAPIView):
         return Response({'user_ids': sorted(requested)})
 
 
-class EventTeams(OrganizerAPIView):
+class EventTeams(APIView):
+    permission_classes = [IsAuthenticated]
+
     def get(self, request, event_id):
         qs = EventTeam.objects.filter(event_id=event_id).select_related('team__project', 'section')
+        if not has_role(request.user, 'organizer'):
+            if not has_role(request.user, 'mentor'):
+                fail('permission_denied', 'Список команд мероприятия доступен организатору или наставнику.', 403)
+            qs = qs.filter(team__student_teams__student__user=request.user, team__student_teams__rol='Наставник').distinct()
         return Response([{'event_team_id': x.id, 'team_id': x.team_id, 'team_title': x.team.project.project_name,
                           'section_id': x.section_id, 'position': x.position, 'order_source': x.order_source, 'absent': x.absent} for x in qs])
 
     def post(self, request, event_id):
+        if not has_role(request.user, 'organizer') and not has_role(request.user, 'mentor'):
+            fail('permission_denied', 'Записать команду может организатор или её наставник.', 403)
         event = Event.objects.filter(pk=event_id, type__in=[Event.PREDEFENSE, Event.DEFENSE]).first()
         if not event:
             fail('not_evaluable_type', 'Команды нельзя добавить к этому типу мероприятия.', 422)
+        if not has_role(request.user, 'organizer'):
+            if event.publication_status != 'published':
+                fail('event_not_published', 'Наставник может записывать команды только на опубликованное мероприятие.', 409)
+            config = getattr(event, 'evaluation_config', None)
+            if not config or config.status != 'draft':
+                fail('registration_closed', 'Регистрация команд завершена.', 409)
         team = Teams.objects.filter(pk=request.data.get('team_id')).first()
         if not team:
             fail('not_found', 'Команда не найдена.', 404)
+        if not has_role(request.user, 'organizer') and not Student_Teams.objects.filter(
+            team=team, student__user=request.user, rol='Наставник'
+        ).exists():
+            fail('permission_denied', 'Вы можете записать только связанную с вами команду.', 403)
         event_team, created = EventTeam.objects.get_or_create(event=event, team=team, defaults={'order_source': 'manual'})
         if not created:
             fail('team_already_in_event', 'Команда уже участвует в мероприятии.', 409)
         return Response({'event_team_id': event_team.id, 'team_id': team.pk, 'section_id': None, 'position': None, 'order_source': 'manual', 'absent': False}, status=201)
+
+
+class MyTeamEvents(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not has_role(request.user, 'student'):
+            fail('permission_denied', 'События команд доступны студентам.', 403)
+        participations = EventTeam.objects.filter(
+            event__publication_status='published',
+            team__student_teams__student__user=request.user,
+            team__student_teams__rol='Студент',
+        ).select_related('event__evaluation_config', 'team__project').distinct().order_by(
+            'event__event_date', 'event__start_time', 'event_id', 'team_id'
+        )
+        rows = []
+        for item in participations:
+            event = item.event
+            config = getattr(event, 'evaluation_config', None)
+            result = None
+            if config and config.status == 'closed':
+                submitted = list(item.evaluations.filter(status='submitted').prefetch_related('scores'))
+                totals = [evaluation.total for evaluation in submitted]
+                total = sum(totals) / len(totals) if totals else None
+                result = {
+                    'total': total,
+                    'absent': item.absent,
+                    'passed': (bool(not item.absent and total is not None and total >= config.passing_score)
+                               if event.type == Event.PREDEFENSE else None),
+                }
+            rows.append({
+                'event_id': event.id,
+                'title': event.title,
+                'type': event.type,
+                'event_date': event.event_date,
+                'start_time': event.start_time,
+                'end_time': event.end_time,
+                'place': event.place,
+                'team_id': item.team_id,
+                'team_title': item.team.project.project_name,
+                'evaluation_status': config.status if config else None,
+                'result': result,
+            })
+        return Response(rows)
 
 
 class EventTeamDetail(APIView):
@@ -579,6 +641,7 @@ def urlpatterns():
         path('events/<int:event_id>/sections/', SectionListCreate.as_view()), path('sections/<int:pk>/', SectionDetail.as_view()),
         path('sections/<int:section_id>/experts/', SectionExperts.as_view()), path('sections/<int:section_id>/teams/', SectionTeams.as_view()),
         path('events/<int:event_id>/teams/', EventTeams.as_view()), path('event-teams/<int:pk>/', EventTeamDetail.as_view()),
+        path('my/team-events/', MyTeamEvents.as_view()),
         path('events/<int:event_id>/teams/import/', TeamImport.as_view()), path('events/<int:event_id>/results/', EventResults.as_view()),
         path('events/<int:event_id>/passed-teams/', PassedTeams.as_view()), path('sections/<int:section_id>/print/', PrintSection.as_view()),
         path('my/events/', ExpertEvents.as_view()), path('my/sections/<int:section_id>/', ExpertSection.as_view()),
