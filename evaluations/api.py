@@ -231,6 +231,13 @@ class SectionDetail(OrganizerAPIView):
 
 
 class SectionExperts(OrganizerAPIView):
+    def get(self, request, section_id):
+        section = EventSection.objects.filter(pk=section_id).first()
+        if not section:
+            fail('not_found', 'Аудитория не найдена.', 404)
+        user_ids = section.expert_assignments.order_by('user_id').values_list('user_id', flat=True)
+        return Response({'user_ids': list(user_ids)})
+
     @transaction.atomic
     def put(self, request, section_id):
         section = EventSection.objects.select_related('event').filter(pk=section_id).first()

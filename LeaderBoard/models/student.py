@@ -5,14 +5,14 @@ from django.contrib.auth.models import User
 class Students(models.Model):
     """Таблица студентов"""
     login = models.CharField(primary_key=True, max_length=50)
-    someone_id = models.CharField(max_length=50, unique=True) # ID из API вуза для интеграции
+    someone_id = models.CharField(max_length=50, unique=True, blank=True, null=True) # ID из API вуза для интеграции
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100)
     patronymic = models.CharField(max_length=100, blank=True, null=True)
-    student_group = models.CharField(max_length=20)
-    direction_name = models.CharField(max_length=100)
+    student_group = models.CharField(max_length=20, blank=True, null=True)
+    direction_name = models.CharField(max_length=100, blank=True, null=True)
     study_year = models.IntegerField(blank=True, null=True)
-    faculty = models.CharField(max_length=100)
+    faculty = models.CharField(max_length=100, blank=True, null=True)
     study_score = models.DecimalField(max_digits=3, decimal_places=1, blank=True, null=True)
     debt_count = models.IntegerField(blank=True, null=True)
     top_view = models.CharField(max_length=100, blank=True, null=True) # Для категоризации студентов (лидер, активный, новичок и т.д.)
@@ -43,6 +43,11 @@ class Students(models.Model):
         null=True, 
         blank=True,
         related_name='student_profile'
+    )
+    is_imported_placeholder = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text='Профиль создан из неполных импортных данных и ожидает обогащения из API ТПУ.',
     )
 
     class Meta:

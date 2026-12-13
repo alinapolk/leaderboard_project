@@ -105,7 +105,7 @@ Access-токен действует 30 минут, refresh — 30 дней. П�
 | `POST /api/eval/events/{event_id}/open/`, `/close/`, `/reopen/` | organizer | Переходы приёма оценок |
 | `GET, POST /api/eval/events/{event_id}/sections/` | organizer | Список/создание аудиторий |
 | `PATCH, DELETE /api/eval/sections/{section_id}/` | organizer | Изменить или удалить аудиторию |
-| `PUT /api/eval/sections/{section_id}/experts/` | organizer | Заменить состав экспертов: `{user_ids:[...]}` |
+| `GET, PUT /api/eval/sections/{section_id}/experts/` | organizer | Прочитать или заменить состав экспертов. `GET` возвращает `{user_ids:[...]}`, `PUT` принимает `{user_ids:[...]}` |
 | `PUT /api/eval/sections/{section_id}/teams/` | organizer | Задать команды и порядок: `{team_ids:[...]}` |
 | `GET, POST /api/eval/events/{event_id}/teams/` | organizer | Список/добавить команду мероприятия (`team_id`) |
 | `PATCH, DELETE /api/eval/event-teams/{event_team_id}/` | organizer; эксперт своей аудитории может менять неявку | Отметить неявку или убрать команду |
@@ -181,7 +181,6 @@ Frontend должен ветвиться по `error.code`, показывать
 - endpoint для публикации итогов студентам в командном рейтинге и отправка этих итогов во внешнюю платформу;
 - загрузка Excel-файла со списком проектов и автоматическая привязка всех участников по ID;
 - интеграция входа с OAuth 2.0 ТПУ (для локальной проверки используются логин/пароль);
-- `GET` для чтения текущего состава экспертов аудитории: назначение сейчас поддерживает только `PUT /api/eval/sections/{section_id}/experts/`.
 
 Сейчас экспертов и тренеров можно пригласить через локальный аккаунт; результаты оценивания доступны организатору через `/results/`. `GET /api/eval/events/{id}/passed-teams/` служит подготовке защиты и не является публичной публикацией итогов студентам.
 

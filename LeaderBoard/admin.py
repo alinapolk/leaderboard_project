@@ -96,7 +96,7 @@ class ProjectsAdmin(admin.ModelAdmin):
         'status', 'category', 'is_promoted', 'teams_count', 'checkpoints_count'
     )
     list_filter = ('project_type', 'status', 'category', 'is_promoted')
-    search_fields = ('project_name', 'external_id', 'description')
+    search_fields = ('project_name', 'url', 'external_id', 'description')
 
     def teams_count(self, obj):
         return obj.teams_set.count()

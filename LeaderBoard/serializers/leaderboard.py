@@ -45,6 +45,7 @@ class ProjectLeaderBoardSerializer(serializers.ModelSerializer):
         fields = [
             'id_project',
             'project_name',
+            'url',
             'project_type',
             'status',
             'category',

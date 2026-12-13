@@ -20,6 +20,9 @@ def prepare_evaluable_event(clients, users, team):
     experts = clients['organizer'].put(
         f'/api/eval/sections/{section_id}/experts/', {'user_ids': [users['expert'].pk]}, format='json')
     assert experts.status_code == 200, experts.data
+    current_experts = clients['organizer'].get(f'/api/eval/sections/{section_id}/experts/')
+    assert current_experts.status_code == 200, current_experts.data
+    assert current_experts.data == {'user_ids': [users['expert'].pk]}
     return {'event': event, 'section_id': section_id, 'event_team': assigned_team, 'template': template}
 
 

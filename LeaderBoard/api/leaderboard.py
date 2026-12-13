@@ -47,7 +47,7 @@ class ProjectLeaderBoardListView(generics.ListAPIView):
     @extend_schema(
         tags=['leaderboard'], summary='Рейтинг проектов',
         description='Возвращает проекты в порядке приоритета и названия.',
-        responses={200: OpenApiResponse(response=ProjectLeaderBoardSerializer(many=True), examples=[OpenApiExample('Проекты', value=[{'id_project': 1, 'project_name': 'Пример проекта', 'project_type': 'research', 'total_hours': 120, 'members_count': 4, 'team_id': 1}])])},
+        responses={200: OpenApiResponse(response=ProjectLeaderBoardSerializer(many=True), examples=[OpenApiExample('Проекты', value=[{'id_project': 1, 'project_name': 'Пример проекта', 'url': 'https://example.test/project', 'project_type': 'research', 'total_hours': 120, 'members_count': 4, 'team_id': 1}])])},
     )
     def get(self, request, *args, **kwargs):
         return super().get(request, *args, **kwargs)

@@ -156,7 +156,7 @@ def recalculate_all_ratings(
     Пересчитывает рейтинги за ве периоды для всех студентов.
     Использует bulk_update для производительности.
     """
-    students = list(Students.objects.all())
+    students = list(Students.objects.filter(is_imported_placeholder=False))
     total = len(students)
     updated = 0
     students_to_update = []

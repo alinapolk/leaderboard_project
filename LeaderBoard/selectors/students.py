@@ -14,7 +14,10 @@ def get_student_by_login(login: str) -> Students:
 
 def get_students_with_activity() -> QuerySet[Students]:
     """Возвращает студентов, у которых есть часы работы"""
-    return Students.objects.filter(history_work_all__gt=0).select_related('user')
+    return Students.objects.filter(
+        history_work_all__gt=0,
+        is_imported_placeholder=False,
+    ).select_related('user')
 
 
 def search_students_by_name(queryset: QuerySet[Students], search: str) -> QuerySet[Students]:

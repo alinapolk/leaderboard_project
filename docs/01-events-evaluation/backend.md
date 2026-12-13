@@ -200,7 +200,7 @@ draft ──open──▶ open ──close──▶ closed
 | ● | POST `/events/{id}/open/`, `/close/`, `/reopen/` | Приём оценок. `open`: `event_not_ready` со списком причин; `reopen`: `source_locked` |
 | ● | GET, POST `/events/{id}/sections/` | Аудитории (`room`) |
 | ● | PATCH, DELETE `/sections/{sid}/` | Удаление только до открытия приёма (`event_not_draft`) |
-| ● | PUT `/sections/{sid}/experts/` | `{"user_ids": [12, 40]}`; удаление эксперта с отправленными оценками требует `"confirm": true`, иначе `409 expert_has_evaluations` |
+| ● | GET, PUT `/sections/{sid}/experts/` | `GET` возвращает назначенные `user_ids`; `PUT` принимает `{"user_ids": [12, 40]}`; удаление эксперта с отправленными оценками требует `"confirm": true`, иначе `409 expert_has_evaluations` |
 | ● | PUT `/sections/{sid}/teams/` | Упорядоченный `{"team_ids": [101, 87]}`: задаёт `section_id` и `position`; новые команды добавляются, убранные остаются в мероприятии без аудитории; `team_already_in_event`. **Недоступно у мероприятия с расписанием** (`schedule_controls_order`) |
 | ● | GET, POST `/events/{id}/teams/` | Все команды мероприятия, включая без аудитории; ручное добавление `{"team_id": 101}` |
 | ● | DELETE `/event-teams/{id}/` | `team_has_evaluations` |

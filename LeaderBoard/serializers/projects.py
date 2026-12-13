@@ -12,6 +12,7 @@ class ProjectsShortSerializer(serializers.ModelSerializer):
         fields = [
             'id_project',
             'project_name',
+            'url',
         ]
 
 class ProjectsSerializer(serializers.ModelSerializer):
@@ -24,6 +25,7 @@ class ProjectsSerializer(serializers.ModelSerializer):
         fields = [
             'id_project',
             'project_name',
+            'url',
             'description',
             'info_akadem',
             'team_info',
